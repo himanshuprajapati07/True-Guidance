@@ -1,3 +1,4 @@
+
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -15,7 +16,7 @@ const { seedInitialData } = require('./seed/seedData');
 const { setupChatSocket } = require('./sockets/chatSocket');
 const { runGraduationSweep } = require('./services/graduationService');
 
-// Validate required secrets early (fails fast in production if JWT_SECRET is missing)
+// Validate required secrets
 getJwtSecret();
 
 // Route imports
@@ -36,26 +37,97 @@ const app = express();
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === 'production';
+
+// ==========================================
+// CORS CONFIGURATION
+// ==========================================
+
+// Read configured frontend URLs from environment
+const configuredOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((url) => url.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+// Allow production website and local development
 const allowedOrigins = [
-  process.env.CLIENT_URL || 'http://localhost:5173',
-  'http://localhost:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
+  ...new Set([
+    'https://trueguidance-connect.vercel.app',
+
+    ...configuredOrigins,
+
+    ...(!isProduction
+      ? [
+          'http://localhost:5173',
+          'http://localhost:3000',
+          'http://127.0.0.1:5173',
+        ]
+      : []),
+  ]),
 ];
 
-// Security Headers via Helmet
+// Shared origin validation for Express and Socket.IO
+const checkOrigin = (origin, callback) => {
+  // Allow requests without an Origin header,
+  // such as server-to-server requests and API tools
+  if (!origin) {
+    return callback(null, true);
+  }
+
+  const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+
+  if (allowedOrigins.includes(normalizedOrigin)) {
+    return callback(null, true);
+  }
+
+  console.warn(`CORS origin rejected: ${normalizedOrigin}`);
+
+  return callback(null, false);
+};
+
+const corsOptions = {
+  origin: checkOrigin,
+  credentials: true,
+  methods: [
+    'GET',
+    'POST',
+    'PUT',
+    'PATCH',
+    'DELETE',
+    'OPTIONS',
+  ],
+  optionsSuccessStatus: 204,
+};
+
+// ==========================================
+// SECURITY HEADERS
+// ==========================================
+
 app.use(
   helmet({
-    contentSecurityPolicy: false, // Permissive for inline assets/Cloudinary media delivery
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: {
+      policy: 'cross-origin',
+    },
   })
 );
 
-// Rate limiting for auth endpoints (prevent brute force)
+// Apply CORS before rate limiting and routes
+app.use(cors(corsOptions));
+
+// ==========================================
+// RATE LIMITING
+// ==========================================
+
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // 100 requests per IP window
-  message: { message: 'Too many login/registration attempts. Please try again after 15 minutes.' },
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+
+  message: {
+    message:
+      'Too many login/registration attempts. Please try again after 15 minutes.',
+  },
+
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -63,48 +135,52 @@ const authLimiter = rateLimit({
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 
-// Middleware
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(null, false);
-    },
-    credentials: true,
-  })
-);
+// ==========================================
+// REQUEST MIDDLEWARE
+// ==========================================
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// ==========================================
+// DEMO MODE
+// ==========================================
+
 const demo = require('./demo');
+
 app.use(demo.demoContext);
 app.use('/api/auth', demo.router);
 
-// Serve static uploads if local
+// ==========================================
+// STATIC FILES
+// ==========================================
+
 const uploadsDir = path.join(__dirname, 'uploads');
+
 app.use('/uploads', express.static(uploadsDir));
 
-// Socket.io Setup
+// ==========================================
+// SOCKET.IO - REAL-TIME CHAT
+// ==========================================
+
 const io = new Server(server, {
   cors: {
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(null, false);
-    },
+    origin: checkOrigin,
+
     methods: ['GET', 'POST'],
+
     credentials: true,
   },
 });
 
 app.set('io', io);
+
 setupChatSocket(io);
 
-// API Route Mounts
+// ==========================================
+// API ROUTES
+// ==========================================
+
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/connections', connectionRoutes);
@@ -118,7 +194,22 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/faculty/alumni', facultyAlumniRoutes);
 app.use('/api/meta', metaRoutes);
 
-// Health check endpoint
+// ==========================================
+// ROOT ENDPOINT
+// ==========================================
+
+app.get('/', (req, res) => {
+  res.json({
+    status: 'online',
+    message: 'True Guidance Backend is running',
+    platform: 'True Guidance - GLS University',
+  });
+});
+
+// ==========================================
+// HEALTH CHECK
+// ==========================================
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -127,50 +218,102 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Global Error Handler
+// ==========================================
+// GLOBAL ERROR HANDLER
+// ==========================================
+
 app.use((err, req, res, next) => {
   console.error('Unhandled server error:', err);
-  res.status(err.status || 500).json({
-    message: err.message || 'An unexpected error occurred on the server.',
-    error: process.env.NODE_ENV === 'development' ? err.message : undefined,
+
+  const status = err.status || 500;
+
+  return res.status(status).json({
+    message:
+      isProduction && status >= 500
+        ? 'An unexpected error occurred on the server.'
+        : err.message || 'An unexpected error occurred on the server.',
+
+    error: !isProduction
+      ? err.message
+      : undefined,
   });
 });
 
-// Start Server
+// ==========================================
+// START SERVER
+// ==========================================
+
 const startServer = async () => {
   try {
+    // Connect database
     await connectDB();
+
+    // Seed administrator and initial data
     await seedInitialData();
 
-    // Catch-up graduation sweep at startup + periodic 6-hour interval
+    // Initial graduation sweep
     try {
       const sweepResult = await runGraduationSweep();
+
       if (sweepResult.converted > 0) {
-        console.log(`Auto-graduation sweep converted ${sweepResult.converted} student(s) to alumni.`);
+        console.log(
+          `Auto-graduation sweep converted ${sweepResult.converted} student(s) to alumni.`
+        );
       }
     } catch (sweepErr) {
-      console.error('Initial graduation sweep failed:', sweepErr);
+      console.error(
+        'Initial graduation sweep failed:',
+        sweepErr
+      );
     }
 
+    // Graduation sweep every six hours
     const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
     const sweepTimer = setInterval(() => {
       runGraduationSweep().catch((err) => {
-        console.error('Scheduled graduation sweep failed:', err);
+        console.error(
+          'Scheduled graduation sweep failed:',
+          err
+        );
       });
     }, SIX_HOURS_MS);
+
     sweepTimer.unref();
 
+    // Demo cleanup every five minutes
     if (process.env.DEMO_ENABLED === 'true') {
-      setInterval(() => demo.sweep().catch(console.error), 5 * 60 * 1000).unref();
+      const demoTimer = setInterval(() => {
+        demo.sweep().catch((err) => {
+          console.error('Demo cleanup failed:', err);
+        });
+      }, 5 * 60 * 1000);
+
+      demoTimer.unref();
     }
 
-    server.listen(PORT, () => {
-      console.log(`=========================================`);
-      console.log(` True Guidance Server running on port ${PORT}`);
-      console.log(` Socket.io initialized & ready`);
-      console.log(` Client URL: ${process.env.CLIENT_URL || 'http://localhost:5173'}`);
-      console.log(`=========================================`);
+    // Start HTTP server
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log('=========================================');
+      console.log(`True Guidance Server running on port ${PORT}`);
+      console.log('Socket.IO initialized & ready');
+      console.log(`Environment: ${process.env.NODE_ENV}`);
+      console.log(
+        `Demo Mode: ${
+          process.env.DEMO_ENABLED === 'true'
+            ? 'Enabled'
+            : 'Disabled'
+        }`
+      );
+      console.log('Allowed frontend origins:');
+
+      allowedOrigins.forEach((origin) => {
+        console.log(` - ${origin}`);
+      });
+
+      console.log('=========================================');
     });
+
   } catch (error) {
     console.error('Failed to start server:', error);
     process.exit(1);

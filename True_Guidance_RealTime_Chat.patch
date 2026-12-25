@@ -1,0 +1,525 @@
+diff --git a/backend/routes/chat.js b/backend/routes/chat.js
+index 59d5d9e..4e9d9e1 100644
+--- a/backend/routes/chat.js
++++ b/backend/routes/chat.js
+@@ -4,6 +4,7 @@ const Connection = require('../models/Connection');
+ const MentorshipRequest = require('../models/MentorshipRequest');
+ const User = require('../models/User');
+ const { requireAuth } = require('../middleware/auth');
++const { als } = require('../demo/context');
+ const { APPROVED_STATUSES } = require('../utils/userStatus');
+ 
+ const router = express.Router();
+@@ -24,7 +25,7 @@ const checkChatPermission = async (user1Id, user2Id) => {
+     User.findById(user2Id).select('role status'),
+   ]);
+ 
+-  if (!u1 || !u2) return false;
++  if (!u1 || !u2 || !APPROVED_STATUSES.includes(u1.status) || !APPROVED_STATUSES.includes(u2.status)) return false;
+ 
+   // Super Admin / Admin accounts have full platform messaging permissions
+   if (u1.role === 'admin' || u2.role === 'admin') {
+@@ -171,8 +172,8 @@ router.get('/messages/:targetUserId', requireAuth, async (req, res) => {
+     const conversationId = getConversationId(currentUserId, targetUserId);
+     const messages = await Message.find({ conversationId })
+       .sort({ createdAt: 1 })
+-      .populate('sender', 'name avatarUrl')
+-      .populate('recipient', 'name avatarUrl');
++      .populate('sender', 'name avatarUrl role department')
++      .populate('recipient', 'name avatarUrl role department');
+ 
+     // Mark unread messages to the current user as read
+     await Message.updateMany(
+@@ -194,7 +195,7 @@ router.post('/messages/:targetUserId', requireAuth, async (req, res) => {
+     const { targetUserId } = req.params;
+     const { text } = req.body;
+ 
+-    if (!text || !text.trim()) {
++    if (typeof text !== 'string' || !text.trim()) {
+       return res.status(400).json({ message: 'Message text cannot be empty.' });
+     }
+ 
+@@ -215,8 +216,14 @@ router.post('/messages/:targetUserId', requireAuth, async (req, res) => {
+     });
+ 
+     const populated = await Message.findById(message._id)
+-      .populate('sender', 'name avatarUrl')
+-      .populate('recipient', 'name avatarUrl');
++      .populate('sender', 'name avatarUrl role department')
++      .populate('recipient', 'name avatarUrl role department');
++
++    // Persist once, then deliver the same saved message to both users.
++    // Namespace rooms by demo session to prevent cross-session delivery.
++    const scope = als.getStore() || 'real';
++    req.app.get('io')?.to(`user_${scope}_${currentUserId}`)
++      .to(`user_${scope}_${targetUserId}`).emit('receive_message', populated);
+ 
+     return res.status(201).json({ message: populated });
+   } catch (err) {
+diff --git a/backend/server.js b/backend/server.js
+index e278420..4a8d5ee 100644
+--- a/backend/server.js
++++ b/backend/server.js
+@@ -101,6 +101,7 @@ const io = new Server(server, {
+   },
+ });
+ 
++app.set('io', io);
+ setupChatSocket(io);
+ 
+ // API Route Mounts
+diff --git a/backend/sockets/chatSocket.js b/backend/sockets/chatSocket.js
+index e2ae4bb..32525bb 100644
+--- a/backend/sockets/chatSocket.js
++++ b/backend/sockets/chatSocket.js
+@@ -1,7 +1,6 @@
+ const jwt = require('jsonwebtoken');
+ const User = require('../models/User');
+ const Message = require('../models/Message');
+-const Notification = require('../models/Notification');
+ const { getConversationId, checkChatPermission } = require('../routes/chat');
+ const { getJwtSecret } = require('../config/jwt');
+ const { isApprovedStatus } = require('../utils/userStatus');
+@@ -9,7 +8,7 @@ const { isApprovedStatus } = require('../utils/userStatus');
+ const demo = require('../demo');
+ 
+ const setupChatSocket = (io) => {
+-  const inSession = (sid, fn) => (sid ? demo.als.run(sid, fn) : fn());
++  const inSession = (sid, fn) => demo.als.run(sid || undefined, fn);
+ 
+   // Authentication middleware for Socket.io
+   io.use(async (socket, next) => {
+@@ -23,7 +22,6 @@ const setupChatSocket = (io) => {
+       if (decoded.demo) {
+         if (!(await demo.live(decoded))) return next(new Error('Demo session expired.'));
+         socket.sid = decoded.sid;
+-        socket.use((packet, done) => demo.live(decoded).then((ok) => ok && demo.als.run(socket.sid, done)));
+       }
+       const user = await inSession(socket.sid, async () => User.findById(decoded.userId));
+       if (!user || !isApprovedStatus(user.status)) {
+@@ -31,6 +29,19 @@ const setupChatSocket = (io) => {
+       }
+ 
+       socket.user = user;
++      socket.use(async (packet, done) => {
++        try {
++          jwt.verify(token, getJwtSecret());
++          if (decoded.demo && !(await demo.live(decoded))) {
++            socket.disconnect(true);
++            return done(new Error('Demo session expired.'));
++          }
++          done();
++        } catch {
++          socket.disconnect(true);
++          done(new Error('Session expired or unavailable.'));
++        }
++      });
+       next();
+     } catch (err) {
+       return next(new Error('Authentication failed: ' + err.message));
+@@ -41,37 +52,23 @@ const setupChatSocket = (io) => {
+     const scope = socket.sid || 'real';
+     socket.join(scope);
+     const userId = socket.user._id.toString();
+-    const userRoom = `user_${userId}`;
++    const roomFor = (id) => `user_${scope}_${id}`;
++    const userRoom = roomFor(userId);
+     socket.join(userRoom);
+ 
+-    // Update online status in database
+-    await User.findByIdAndUpdate(userId, {
+-      isOnline: true,
+-      lastSeen: new Date(),
+-    });
+-
+-    // Broadcast status change to all connected clients
+-    io.to(scope).emit('user_status_changed', {
+-      userId,
+-      isOnline: true,
+-      lastSeen: new Date(),
+-    });
+-
+-    console.log(`Socket connected: ${socket.user.name} (${userId}) joined room ${userRoom}`);
+-
+     // Listen for sending message
+-    socket.on('send_message', async (data, callback) => {
++    socket.on('send_message', (data, callback) => inSession(socket.sid, async () => {
+       try {
+-        const { recipientId, text } = data;
+-        if (!recipientId || !text || !text.trim()) {
+-          if (callback) callback({ error: 'Recipient and message text are required.' });
++        const { recipientId, text } = data || {};
++        if (!recipientId || typeof text !== 'string' || !text.trim()) {
++          if (typeof callback === 'function') callback({ error: 'Recipient and message text are required.' });
+           return;
+         }
+ 
+         // Validate permission (connection or mentorship accepted)
+         const isAllowed = await checkChatPermission(userId, recipientId);
+         if (!isAllowed) {
+-          if (callback) callback({ error: 'Permission denied. Must be connected or in accepted mentorship.' });
++          if (typeof callback === 'function') callback({ error: 'Permission denied. Must be connected or in accepted mentorship.' });
+           return;
+         }
+ 
+@@ -88,35 +85,42 @@ const setupChatSocket = (io) => {
+           .populate('recipient', 'name avatarUrl role');
+ 
+         // Emit to recipient's room and sender's room
+-        io.to(`user_${recipientId}`).emit('receive_message', populated);
+-        io.to(`user_${userId}`).emit('receive_message', populated);
++        io.to(roomFor(recipientId)).to(userRoom).emit('receive_message', populated);
+         socket.emit('message_sent', populated);
+ 
+-        if (callback) callback({ success: true, message: populated });
++        if (typeof callback === 'function') callback({ success: true, message: populated });
+       } catch (err) {
+         console.error('Socket send_message error:', err);
+-        if (callback) callback({ error: 'Failed to send message.' });
++        if (typeof callback === 'function') callback({ error: 'Failed to send message.' });
+       }
+-    });
+-
+-    // Typing indicators
+-    socket.on('typing_start', ({ recipientId }) => {
+-      if (recipientId) {
+-        io.to(`user_${recipientId}`).emit('user_typing', { senderId: userId });
+-      }
+-    });
++    }));
+ 
+-    socket.on('typing_stop', ({ recipientId }) => {
+-      if (recipientId) {
+-        io.to(`user_${recipientId}`).emit('user_stopped_typing', { senderId: userId });
+-      }
+-    });
++    // Explicitly enter the demo database context inside every event handler.
++    for (const [event, outgoing] of [
++      ['typing_start', 'user_typing'],
++      ['typing_stop', 'user_stopped_typing'],
++    ]) {
++      socket.on(event, (data) => inSession(socket.sid, async () => {
++        try {
++          const recipientId = data?.recipientId;
++          if (recipientId && await checkChatPermission(userId, recipientId)) {
++            io.to(roomFor(recipientId)).emit(outgoing, { senderId: userId });
++          }
++        } catch (err) {
++          console.warn('Typing event failed:', err.message);
++        }
++      }));
++    }
+ 
+     // Disconnect event
+     socket.on('disconnect', () => inSession(socket.sid, async () => {
+       console.log(`Socket disconnected: ${socket.user.name} (${userId})`);
+ 
+-      // Mark offline in DB
++      // Another tab may still be connected as this user.
++      if (io.sockets.adapter.rooms.get(userRoom)?.size) return;
++      // Do not recreate a demo database after the session was removed.
++      try {
++        if (socket.sid && !(await demo.live({ sid: socket.sid }))) return;
+       await User.findByIdAndUpdate(userId, {
+         isOnline: false,
+         lastSeen: new Date(),
+@@ -128,7 +132,22 @@ const setupChatSocket = (io) => {
+         isOnline: false,
+         lastSeen: new Date(),
+       });
++      } catch (err) {
++        console.warn('Presence update failed:', err.message);
++      }
+     }));
++
++    // Register all listeners before awaiting database writes.
++    try {
++      await User.findByIdAndUpdate(userId, { isOnline: true, lastSeen: new Date() });
++      if (!socket.connected) return;
++      io.to(scope).emit('user_status_changed', { userId, isOnline: true, lastSeen: new Date() });
++      const onlineIds = [...(io.sockets.adapter.rooms.get(scope) || [])]
++        .map(id => io.sockets.sockets.get(id)?.user?._id?.toString()).filter(Boolean);
++      socket.emit('online_users', [...new Set(onlineIds)]);
++    } catch (err) {
++      console.warn('Presence initialization failed:', err.message);
++    }
+   }));
+ };
+ 
+diff --git a/frontend/.env.example b/frontend/.env.example
+index 1448783..5576c94 100644
+--- a/frontend/.env.example
++++ b/frontend/.env.example
+@@ -1,2 +1,2 @@
+-VITE_API_URL=http://localhost:8000/api
+-VITE_SOCKET_URL=http://localhost:8000
++VITE_API_URL=http://localhost:5000/api
++VITE_SOCKET_URL=http://localhost:5000
+diff --git a/frontend/src/context/SocketContext.jsx b/frontend/src/context/SocketContext.jsx
+index 2a9b926..be20d4a 100644
+--- a/frontend/src/context/SocketContext.jsx
++++ b/frontend/src/context/SocketContext.jsx
+@@ -7,6 +7,7 @@ const SocketContext = createContext(null);
+ export const SocketProvider = ({ children }) => {
+   const { token, isAuthenticated } = useAuth();
+   const [socket, setSocket] = useState(null);
++  const [connected, setConnected] = useState(false);
+   const [onlineUserIds, setOnlineUserIds] = useState(new Set());
+   const socketRef = useRef(null);
+ 
+@@ -20,16 +21,19 @@ export const SocketProvider = ({ children }) => {
+ 
+       const socketInstance = io(socketTarget, {
+         auth: { token },
+-        transports: ['websocket', 'polling'],
++        transports: ['polling', 'websocket'],
++        reconnection: true,
+       });
+ 
+       socketRef.current = socketInstance;
+       setSocket(socketInstance);
+ 
+       socketInstance.on('connect', () => {
+-        console.log('Socket connected successfully with ID:', socketInstance.id);
++        setConnected(true);
+       });
+ 
++      socketInstance.on('disconnect', () => { setConnected(false); setOnlineUserIds(new Set()); });
++      socketInstance.on('online_users', (ids) => setOnlineUserIds(new Set(ids)));
+       socketInstance.on('user_status_changed', ({ userId, isOnline }) => {
+         setOnlineUserIds((prev) => {
+           const updated = new Set(prev);
+@@ -43,6 +47,7 @@ export const SocketProvider = ({ children }) => {
+       });
+ 
+       socketInstance.on('connect_error', (err) => {
++        setConnected(false);
+         console.warn('Socket connection error:', err.message);
+       });
+ 
+@@ -50,12 +55,16 @@ export const SocketProvider = ({ children }) => {
+         socketInstance.disconnect();
+         socketRef.current = null;
+         setSocket(null);
++        setConnected(false);
++        setOnlineUserIds(new Set());
+       };
+     } else {
+       if (socketRef.current) {
+         socketRef.current.disconnect();
+         socketRef.current = null;
+         setSocket(null);
++        setConnected(false);
++        setOnlineUserIds(new Set());
+       }
+     }
+   }, [isAuthenticated, token]);
+@@ -66,7 +75,7 @@ export const SocketProvider = ({ children }) => {
+   };
+ 
+   return (
+-    <SocketContext.Provider value={{ socket, isUserOnline, onlineUserIds }}>
++    <SocketContext.Provider value={{ socket, connected, isUserOnline, onlineUserIds }}>
+       {children}
+     </SocketContext.Provider>
+   );
+@@ -74,5 +83,5 @@ export const SocketProvider = ({ children }) => {
+ 
+ export const useSocket = () => {
+   const context = useContext(SocketContext);
+-  return context || { socket: null, isUserOnline: () => false, onlineUserIds: new Set() };
++  return context || { socket: null, connected: false, isUserOnline: () => false, onlineUserIds: new Set() };
+ };
+diff --git a/frontend/src/pages/ChatPage.jsx b/frontend/src/pages/ChatPage.jsx
+index 9117437..0cc7ce4 100644
+--- a/frontend/src/pages/ChatPage.jsx
++++ b/frontend/src/pages/ChatPage.jsx
+@@ -16,7 +16,7 @@ import { chatService, userService } from '../services/api';
+ 
+ export const ChatPage = () => {
+   const { user } = useAuth();
+-  const { socket, isUserOnline } = useSocket();
++  const { socket, connected, isUserOnline } = useSocket();
+   const location = useLocation();
+ 
+   const [conversations, setConversations] = useState([]);
+@@ -27,6 +27,11 @@ export const ChatPage = () => {
+   const [isTyping, setIsTyping] = useState(false);
+   const [loadingConv, setLoadingConv] = useState(true);
+   const [loadingMessages, setLoadingMessages] = useState(false);
++  const [sendError, setSendError] = useState('');
++  const [sending, setSending] = useState(false);
++  const selectedId = selectedUser?._id;
++  const selectedIdRef = useRef(selectedId);
++  selectedIdRef.current = selectedId;
+ 
+   const messagesEndRef = useRef(null);
+   const typingTimeoutRef = useRef(null);
+@@ -98,31 +103,48 @@ export const ChatPage = () => {
+     fetchConversations();
+   }, [location.search, location.state]);
+ 
+-  // Load message history when selecting a user
++  // Reload on conversation change; resync after reconnect. Poll only as a fallback.
+   useEffect(() => {
+-    if (!selectedUser) return;
+-
+-    const fetchMessages = async () => {
+-      setLoadingMessages(true);
++    if (!selectedId) return;
++    let cancelled = false;
++    setMessages([]);
++    setIsTyping(false);
++    setSendError('');
++    const fetchMessages = async (initial = false) => {
++      if (initial) setLoadingMessages(true);
+       try {
+-        const res = await chatService.getMessages(selectedUser._id);
+-        setMessages(res.data.messages || []);
+-
+-        // Mark as read in local conversation list
+-        setConversations((prev) =>
+-          prev.map((c) =>
+-            c.user._id === selectedUser._id ? { ...c, unreadCount: 0 } : c
+-          )
+-        );
++        const res = await chatService.getMessages(selectedId);
++        if (cancelled) return;
++        // Merge messages received while the history request was in flight.
++        setMessages(prev => {
++          const merged = new Map([...prev, ...(res.data.messages || [])].map(m => [m._id, m]));
++          return [...merged.values()].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
++        });
++        setConversations(prev => prev.map(c => c.user._id === selectedId ? { ...c, unreadCount: 0 } : c));
+       } catch (err) {
+-        console.error('Failed to fetch messages:', err);
++        if (!cancelled && initial) setSendError(err.response?.data?.message || 'Could not load messages.');
+       } finally {
+-        setLoadingMessages(false);
++        if (!cancelled) setLoadingMessages(false);
+       }
+     };
++    fetchMessages(true);
++    const timer = !connected ? setInterval(() => fetchMessages(), 4000) : null;
++    return () => { cancelled = true; if (timer) clearInterval(timer); };
++  }, [selectedId, connected]);
+ 
+-    fetchMessages();
+-  }, [selectedUser]);
++  // Maintain conversation previews even after a temporary network outage.
++  useEffect(() => {
++    let cancelled = false;
++    const refresh = async () => {
++      try {
++        const res = await chatService.getConversations();
++        if (!cancelled) setConversations(res.data.conversations || []);
++      } catch { /* preserve visible history during outages */ }
++    };
++    if (connected) refresh();
++    const timer = !connected ? setInterval(refresh, 5000) : null;
++    return () => { cancelled = true; if (timer) clearInterval(timer); };
++  }, [connected]);
+ 
+   // Real-time socket message and typing listeners
+   useEffect(() => {
+@@ -204,7 +226,7 @@ export const ChatPage = () => {
+   // Handle typing input
+   const handleInputChange = (e) => {
+     setInputText(e.target.value);
+-    if (!socket || !selectedUser) return;
++    if (!socket?.connected || !selectedUser) return;
+ 
+     socket.emit('typing_start', { recipientId: selectedUser._id });
+ 
+@@ -243,39 +265,31 @@ export const ChatPage = () => {
+     });
+   };
+ 
+-  // Send message
++  // Use one reliable write path. The server broadcasts the saved message
++  // immediately via Socket.IO, and the HTTP response confirms persistence.
+   const handleSendMessage = async (e) => {
+     e.preventDefault();
+-    if (!inputText.trim() || !selectedUser) return;
++    if (!inputText.trim() || !selectedUser || sending) return;
+ 
+     const textToSend = inputText.trim();
++    const targetId = selectedUser._id;
++    setSending(true);
++    setSendError('');
+     setInputText('');
+-
+-    if (socket) {
+-      socket.emit('typing_stop', { recipientId: selectedUser._id });
+-    }
++    if (socket?.connected) socket.emit('typing_stop', { recipientId: targetId });
+ 
+     try {
+-      if (socket && socket.connected) {
+-        socket.emit(
+-          'send_message',
+-          { recipientId: selectedUser._id, text: textToSend },
+-          (response) => {
+-            if (response?.error) {
+-              console.error('Socket message error:', response.error);
+-            } else if (response?.message) {
+-              applySentMessage(response.message);
+-            }
+-          }
+-        );
+-      } else {
+-        const res = await chatService.sendMessage(selectedUser._id, textToSend);
+-        if (res.data?.message) {
+-          applySentMessage(res.data.message);
+-        }
++      const res = await chatService.sendMessage(targetId, textToSend);
++      if (res.data?.message && selectedIdRef.current === targetId) {
++        applySentMessage(res.data.message);
+       }
+     } catch (err) {
+-      console.error('Failed to send message:', err);
++      if (selectedIdRef.current === targetId) {
++        setInputText(prev => prev || textToSend);
++        setSendError(err.response?.data?.message || 'Message could not be confirmed. Check the conversation before retrying.');
++      }
++    } finally {
++      setSending(false);
+     }
+   };
+ 
+@@ -316,7 +330,7 @@ export const ChatPage = () => {
+             </div>
+           ) : (
+             filteredConversations.map((conv) => {
+-              const isOnline = isUserOnline(conv.user._id) || conv.user.isOnline;
++              const isOnline = isUserOnline(conv.user._id);
+               const isSelected = selectedUser?._id === conv.user._id;
+ 
+               return (
+@@ -406,7 +420,7 @@ export const ChatPage = () => {
+                   </div>
+                   <span
+                     className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${
+-                      isUserOnline(selectedUser._id) || selectedUser.isOnline
++                      isUserOnline(selectedUser._id)
+                         ? 'bg-emerald-500'
+                         : 'bg-slate-300'
+                     }`}
+@@ -499,6 +513,8 @@ export const ChatPage = () => {
+               <div ref={messagesEndRef} />
+             </div>
+ 
++            {!connected && <p role="status" className="px-4 py-2 text-xs text-amber-700">Live connection unavailable — refreshing messages automatically.</p>}
++            {sendError && <p role="alert" className="px-4 py-2 text-xs text-rose-600">{sendError}</p>}
+             {/* Input bar */}
+             <form onSubmit={handleSendMessage} className="p-4 bg-white border-t border-slate-200 flex items-center gap-3">
+               <input
+@@ -510,7 +526,7 @@ export const ChatPage = () => {
+               />
+               <button
+                 type="submit"
+-                disabled={!inputText.trim()}
++                disabled={!inputText.trim() || sending}
+                 className="p-2.5 rounded-xl bg-navy-800 text-white hover:bg-navy-900 disabled:opacity-40 transition-colors shadow-sm"
+               >
+                 <Send className="w-4 h-4" />

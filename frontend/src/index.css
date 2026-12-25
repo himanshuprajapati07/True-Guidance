@@ -1,0 +1,726 @@
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================
+   1. BASE STYLES
+========================================= */
+
+@layer base {
+  body {
+    @apply bg-[#f8fafc] text-slate-800;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  color-scheme: light;
+}
+
+/* =========================================
+   2. GLOBAL THEME VARIABLES
+========================================= */
+
+:root {
+  --tg-background: #f8fafc;
+  --tg-surface: #ffffff;
+  --tg-surface-hover: #f1f5f9;
+  --tg-text: #0f172a;
+  --tg-text-secondary: #475569;
+  --tg-text-muted: #64748b;
+  --tg-border: #e2e8f0;
+  --tg-accent: #0284c7;
+  --tg-input: #ffffff;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --tg-background: #080f1e;
+  --tg-surface: #111e32;
+  --tg-surface-hover: #1c2c47;
+  --tg-text: #f1f5f9;
+  --tg-text-secondary: #cbd5e1;
+  --tg-text-muted: #a8b8cc;
+  --tg-border: #26354d;
+  --tg-accent: #7dd3fc;
+  --tg-input: #0d1829;
+}
+
+/* =========================================
+   3. CUSTOM SCROLLBAR
+========================================= */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.dark {
+  scrollbar-color: #475569 #0d1829;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #0d1829;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+/* =========================================
+   4. CARD SHADOWS AND HOVER EFFECTS
+========================================= */
+
+.card-shadow {
+  box-shadow:
+    0 1px 3px 0 rgba(0, 0, 0, 0.05),
+    0 1px 2px 0 rgba(0, 0, 0, 0.03);
+}
+
+.card-hover {
+  transition: all 0.2s ease-in-out;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 15px -3px rgba(0, 0, 0, 0.07),
+    0 4px 6px -2px rgba(0, 0, 0, 0.03);
+}
+
+.dark .card-shadow {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.dark .card-hover:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+/* =========================================
+   5. DARK MODE BACKGROUNDS
+========================================= */
+
+.dark body {
+  background-color: var(--tg-background);
+  color: var(--tg-text);
+}
+
+.dark [class~="bg-slate-50"],
+.dark [class~="bg-slate-100"],
+.dark [class*="bg-slate-50/"] {
+  background-color: var(--tg-background);
+}
+
+.dark [class~="bg-white"],
+.dark [class*="bg-white/9"] {
+  background-color: var(--tg-surface);
+}
+
+.dark [class~="bg-slate-200"],
+.dark [class~="bg-slate-300"] {
+  background-color: var(--tg-surface-hover);
+}
+
+.dark [class~="bg-gray-50"],
+.dark [class~="bg-gray-100"] {
+  background-color: var(--tg-background);
+}
+
+.dark [class~="bg-gray-200"] {
+  background-color: var(--tg-surface-hover);
+}
+
+/* =========================================
+   6. DARK MODE TEXT VISIBILITY
+========================================= */
+
+.dark [class~="text-slate-900"],
+.dark [class~="text-slate-800"],
+.dark [class~="text-navy-800"],
+.dark [class~="text-navy-900"],
+.dark [class~="text-gray-900"],
+.dark [class~="text-gray-800"],
+.dark [class~="text-black"] {
+  color: var(--tg-text);
+}
+
+.dark [class~="text-slate-700"],
+.dark [class~="text-slate-600"],
+.dark [class~="text-gray-700"],
+.dark [class~="text-gray-600"] {
+  color: var(--tg-text-secondary);
+}
+
+.dark [class~="text-slate-500"],
+.dark [class~="text-slate-400"],
+.dark [class~="text-gray-500"],
+.dark [class~="text-gray-400"] {
+  color: var(--tg-text-muted);
+}
+
+.dark [class~="text-slate-300"] {
+  color: #cbd5e1;
+}
+
+.dark [class~="text-navy-800/40"] {
+  color: #94a3b8;
+}
+
+/* =========================================
+   7. DARK MODE BORDERS AND DIVIDERS
+========================================= */
+
+.dark [class*="border-slate-"],
+.dark [class*="border-gray-"] {
+  border-color: var(--tg-border);
+}
+
+.dark [class*="divide-slate-"] > :not([hidden]) ~ :not([hidden]),
+.dark [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--tg-border);
+}
+
+/* =========================================
+   8. HOVER AND SELECTED STATES
+========================================= */
+
+.dark [class~="hover:bg-white"]:hover,
+.dark [class*="hover:bg-slate-"]:hover,
+.dark [class*="hover:bg-gray-"]:hover {
+  background-color: var(--tg-surface-hover);
+}
+
+.dark [class~="hover:bg-sky-50"]:hover,
+.dark [class~="hover:bg-sky-100"]:hover {
+  background-color: #204966;
+}
+
+.dark [class~="bg-sky-50/80"] {
+  background-color: #18334d;
+}
+
+.dark [class~="hover:bg-blue-50"]:hover,
+.dark [class~="hover:bg-blue-100"]:hover {
+  background-color: #1e3a5f;
+}
+
+/* =========================================
+   9. FORMS AND INPUT FIELDS
+========================================= */
+
+.dark :is(input, select, textarea)
+:not([type="checkbox"])
+:not([type="radio"])
+:not([type="range"]) {
+  background-color: var(--tg-input);
+  color: var(--tg-text);
+  border-color: var(--tg-border);
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.dark input:disabled,
+.dark textarea:disabled,
+.dark select:disabled {
+  background-color: #1e293b;
+  color: #94a3b8;
+}
+
+.dark input[type="checkbox"],
+.dark input[type="radio"],
+.dark input[type="range"] {
+  accent-color: #38bdf8;
+}
+
+.dark input[type="file"]::file-selector-button {
+  background-color: #1c2c47;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.dark input[type="file"]::file-selector-button:hover {
+  background-color: #263c59;
+}
+
+/* =========================================
+   10. DROPDOWNS AND SELECT OPTIONS
+========================================= */
+
+.dark select {
+  color-scheme: dark;
+  background-color: var(--tg-input);
+  color: #f1f5f9;
+  border-color: #334155;
+}
+
+.dark select option,
+.dark select optgroup {
+  background-color: #111e32;
+  color: #f1f5f9;
+}
+
+.dark select option:checked {
+  background-color: #1e3a5f;
+  color: #ffffff;
+}
+
+.dark select option:disabled {
+  color: #94a3b8;
+}
+
+/* =========================================
+   11. SUCCESS AND APPROVED STATES
+========================================= */
+
+.dark :is(
+  .bg-emerald-50,
+  .bg-emerald-100,
+  .bg-emerald-50\/60,
+  .bg-green-50,
+  .bg-green-100
+) {
+  background-color: #103b32;
+}
+
+.dark :is(
+  .text-emerald-600,
+  .text-emerald-700,
+  .text-emerald-800,
+  .text-green-600,
+  .text-green-700,
+  .text-green-800
+) {
+  color: #6ee7b7;
+}
+
+.dark .hover\:bg-emerald-50:hover,
+.dark .hover\:bg-emerald-100:hover,
+.dark .hover\:bg-green-100:hover {
+  background-color: #145346;
+}
+
+.dark .border-emerald-200,
+.dark .border-green-200 {
+  border-color: #245b4c;
+}
+
+/* =========================================
+   12. PENDING AND WARNING STATES
+========================================= */
+
+.dark :is(
+  .bg-amber-50,
+  .bg-amber-100,
+  .bg-amber-50\/60,
+  .bg-yellow-50,
+  .bg-yellow-100,
+  .bg-orange-50,
+  .bg-orange-100
+) {
+  background-color: #422d16;
+}
+
+.dark :is(
+  .text-amber-600,
+  .text-amber-700,
+  .text-amber-800,
+  .text-amber-900,
+  .text-yellow-600,
+  .text-yellow-700,
+  .text-orange-600,
+  .text-orange-700
+) {
+  color: #fcd34d;
+}
+
+.dark .hover\:bg-amber-100:hover,
+.dark .hover\:bg-yellow-100:hover {
+  background-color: #59401e;
+}
+
+.dark .border-amber-200,
+.dark .border-yellow-200 {
+  border-color: #755324;
+}
+
+/* =========================================
+   13. ERROR AND REJECTED STATES
+========================================= */
+
+.dark :is(
+  .bg-rose-50,
+  .bg-rose-100,
+  .bg-red-50,
+  .bg-red-100
+) {
+  background-color: #421e2c;
+}
+
+.dark :is(
+  .text-rose-500,
+  .text-rose-600,
+  .text-rose-700,
+  .text-rose-800,
+  .text-red-500,
+  .text-red-600,
+  .text-red-700,
+  .text-red-800
+) {
+  color: #fda4af;
+}
+
+.dark .hover\:bg-rose-50:hover,
+.dark .hover\:bg-rose-100:hover,
+.dark .hover\:bg-red-50:hover,
+.dark .hover\:bg-red-100:hover {
+  background-color: #572537;
+}
+
+.dark .hover\:text-rose-600:hover,
+.dark .hover\:text-red-600:hover {
+  color: #fecdd3;
+}
+
+.dark .border-rose-200,
+.dark .border-red-200 {
+  border-color: #713447;
+}
+
+/* =========================================
+   14. INFORMATION AND ACCENT COLOURS
+========================================= */
+
+.dark :is(
+  .bg-sky-50,
+  .bg-sky-100,
+  .bg-sky-50\/50,
+  .bg-sky-50\/60,
+  .bg-sky-50\/80
+) {
+  background-color: #15344c;
+}
+
+.dark :is(
+  .text-sky-600,
+  .text-sky-700,
+  .text-sky-800
+) {
+  color: #7dd3fc;
+}
+
+.dark .hover\:text-sky-700:hover,
+.dark .hover\:text-sky-800:hover {
+  color: #bae6fd;
+}
+
+.dark .border-sky-100,
+.dark .border-sky-200 {
+  border-color: #28516e;
+}
+
+/* =========================================
+   15. BLUE DASHBOARD CARDS
+========================================= */
+
+.dark :is(
+  .bg-blue-50,
+  .bg-blue-100
+) {
+  background-color: #172e50;
+}
+
+.dark :is(
+  .text-blue-600,
+  .text-blue-700,
+  .text-blue-800
+) {
+  color: #93c5fd;
+}
+
+.dark .border-blue-200 {
+  border-color: #294d7a;
+}
+
+/* =========================================
+   16. INDIGO DASHBOARD CARDS
+========================================= */
+
+.dark :is(
+  .bg-indigo-50,
+  .bg-indigo-100
+) {
+  background-color: #25264d;
+}
+
+.dark :is(
+  .text-indigo-600,
+  .text-indigo-700,
+  .text-indigo-800
+) {
+  color: #a5b4fc;
+}
+
+.dark .hover\:bg-indigo-100:hover {
+  background-color: #353666;
+}
+
+.dark .border-indigo-200 {
+  border-color: #41467c;
+}
+
+/* =========================================
+   17. PURPLE DASHBOARD CARDS
+========================================= */
+
+.dark :is(
+  .bg-purple-50,
+  .bg-purple-100,
+  .bg-violet-50,
+  .bg-violet-100
+) {
+  background-color: #30234d;
+}
+
+.dark :is(
+  .text-purple-600,
+  .text-purple-700,
+  .text-purple-800,
+  .text-violet-600,
+  .text-violet-700
+) {
+  color: #d8b4fe;
+}
+
+.dark .hover\:bg-purple-100:hover,
+.dark .hover\:bg-violet-100:hover {
+  background-color: #423064;
+}
+
+.dark .border-purple-200,
+.dark .border-violet-200 {
+  border-color: #533b75;
+}
+
+/* =========================================
+   18. MODALS AND DIALOGS
+========================================= */
+
+.dark dialog {
+  background-color: var(--tg-surface);
+  color: var(--tg-text);
+  border-color: var(--tg-border);
+}
+
+.dark dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.65);
+}
+
+/* =========================================
+   19. TABLES AND LISTS
+========================================= */
+
+.dark table {
+  color: var(--tg-text-secondary);
+}
+
+.dark th {
+  color: var(--tg-text);
+}
+
+.dark td {
+  border-color: var(--tg-border);
+}
+
+.dark thead {
+  border-color: var(--tg-border);
+}
+
+/* =========================================
+   20. ACCESSIBILITY AND FOCUS
+========================================= */
+
+.dark :focus-visible {
+  outline-color: #38bdf8;
+}
+
+.dark ::selection {
+  background-color: #075985;
+  color: #ffffff;
+}
+
+/* =========================================
+   21. GLOBAL THEME TRANSITIONS
+========================================= */
+
+body,
+header,
+main,
+section,
+article,
+footer {
+  transition:
+    background-color 0.25s,
+    color 0.25s,
+    border-color 0.25s;
+}
+
+/* =========================================
+   22. LANDING PAGE ANIMATIONS
+========================================= */
+
+.hero {
+  background: linear-gradient(
+    120deg,
+    rgba(2, 132, 199, 0.14),
+    transparent,
+    rgba(27, 54, 89, 0.14)
+  );
+
+  background-size: 200% 200%;
+  animation: drift 12s ease infinite alternate;
+}
+
+.fade-up {
+  animation: fadeUp 0.5s ease both;
+}
+
+.float {
+  animation: float 4s ease-in-out infinite alternate;
+}
+
+@media (scripting: enabled) {
+  .reveal {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.5s, transform 0.5s;
+  }
+
+  .reveal.in {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes drift {
+  to {
+    background-position: 100% 100%;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes float {
+  to {
+    transform: translateY(-8px);
+  }
+}
+
+/* =========================================
+   23. SUN AND MOON ICON ANIMATION
+========================================= */
+
+.icon-in {
+  animation: iconIn 0.5s ease;
+}
+
+@keyframes iconIn {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.4);
+  }
+
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+/* =========================================
+   24. CIRCULAR THEME REVEAL ANIMATION
+========================================= */
+
+html.vt * {
+  transition: none !important;
+}
+
+html.vt::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  z-index: 1;
+}
+
+html.vt::view-transition-new(root) {
+  animation: reveal 0.6s ease-in-out;
+  mix-blend-mode: normal;
+  z-index: 2;
+}
+
+@keyframes reveal {
+  from {
+    clip-path: circle(0 at var(--x) var(--y));
+  }
+
+  to {
+    clip-path: circle(var(--r) at var(--x) var(--y));
+  }
+}
+
+/* =========================================
+   25. REDUCED MOTION ACCESSIBILITY
+========================================= */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  html::view-transition-old(root),
+  html::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}

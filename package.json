@@ -1,0 +1,25 @@
+{
+  "name": "true-guidance",
+  "version": "1.0.0",
+  "description": "True Guidance — GLS University Academic Collaboration Platform (MERN)",
+  "scripts": {
+    "install:backend": "cd backend && npm install",
+    "install:frontend": "cd frontend && npm install",
+    "install:all": "npm run install:backend && npm run install:frontend",
+    "dev:backend": "cd backend && npm start",
+    "dev:frontend": "cd frontend && npm run dev",
+    "test:backend": "cd backend && npm test",
+    "build:frontend": "cd frontend && npm run build"
+  },
+  "keywords": [
+    "mern",
+    "react",
+    "express",
+    "mongodb",
+    "socketio",
+    "academic-platform",
+    "gls-university"
+  ],
+  "author": "GLS University Platform Team",
+  "license": "ISC"
+}
